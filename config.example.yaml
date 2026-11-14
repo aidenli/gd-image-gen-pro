@@ -1,0 +1,50 @@
+image:
+  output_format: jpg # jpg/jpeg/png/webp; per-call output_format overrides this
+
+storage:
+  endpoint: ${BITIFUL_ENDPOINT}
+  region: ${BITIFUL_REGION}
+  bucket: ${BITIFUL_BUCKET}
+  access_key_id: ${BITIFUL_ACCESS_KEY_ID}
+  secret_access_key: ${BITIFUL_SECRET_ACCESS_KEY}
+  cdn_base_url: https://res.guardianhealth.cn
+relay:
+  base_url: https://sz.gdapi.xyz/v1
+  api_key: ${RELAY_API_KEY}
+  model: gpt-image-2.6
+  timeout_seconds: 600
+  routes:
+    flare:
+      1k:
+        model: gpt-image-2.6-flare
+    sunburst:
+      1k:
+        model: gpt-image-2.6-sunburst
+t8star:
+  base_url: https://ai.t8star.org/v1
+  model: gpt-image-2.6-flare
+  poll_interval_seconds: 3
+  timeout_seconds: 600
+  credentials:
+    economy_1k: ${T8STAR_1K_API_KEY}
+    standard_2k: ${T8STAR_2K_API_KEY}
+  routes:
+    flare:
+      1k:
+        model: gpt-image-2.6-flare
+        credential: economy_1k
+      2k:
+        model: gpt-image-2.6-flare-2k
+        credential: standard_2k
+    sunburst:
+      1k:
+        model: gpt-image-2.6-sunburst
+        credential: economy_1k
+      2k:
+        model: gpt-image-2.6-sunburst-2k
+        credential: standard_2k
+runninghub:
+  base_url: https://www.runninghub.cn
+  api_key: ${RUNNINGHUB_API_KEY}
+  poll_interval_seconds: 3
+  timeout_seconds: 600

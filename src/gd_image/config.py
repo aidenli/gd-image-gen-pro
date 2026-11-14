@@ -1,0 +1,105 @@
+import math
+import os
+import re
+from collections.abc import Mapping
+from copy import deepcopy
+from pathlib import Path
+from urllib.parse import urlsplit
+
+import yaml
+
+from .errors import ConfigError
+
+
+class Config:
+    """Resolve only the section requested by a client. repr never includes secrets."""
+
+    def __init__(self, data: Mapping):
+        if not isinstance(data, Mapping):
+            raise ConfigError("Configuration root must be a mapping")
+        # 隔离调用方后续修改；repr 只输出占位符，避免调试日志意外泄露配置凭证。
+        self._data = deepcopy(dict(data))
+
+    def __repr__(self):
+        return "Config(<redacted>)"
+
+    def section(self, name: str, *, exclude=(), optional=False) -> dict:
+        # 按平台惰性读取，只替换当前节顶层完整的 ${NAME}，不插值普通文本或递归展开。
+        # routes/credentials 的嵌套引用由统一入口在选定路由后处理。
+        raw = self._data.get(name, {} if optional else None)
+        if not isinstance(raw, dict):
+            raise ConfigError(f"Missing or invalid {name} section")
+        values = {}
+        for key, value in raw.items():
+            if key in exclude:
+                continue
+            if not isinstance(key, str):
+                raise ConfigError("Configuration keys must be strings")
+            if isinstance(value, str) and re.fullmatch(r"\$\{[A-Za-z_][A-Za-z0-9_]*\}", value):
+                value = os.environ.get(value[2:-1])
+                if not value:
+                    raise ConfigError(f"Missing environment value in {name} section")
+            values[key] = value
+        return values
+
+
+def load_config(path: str | Path = "config.yaml") -> Config:
+    try:
+        # utf-8-sig 同时兼容普通 UTF-8 与 Windows 编辑器可能写入的 BOM。
+        # 不自动加载 .env，也不从其他应用配置借用密钥。
+        return Config(yaml.safe_load(Path(path).read_text(encoding="utf-8-sig")))
+    except (OSError, UnicodeError, yaml.YAMLError):
+        raise ConfigError("Cannot read valid YAML configuration") from None
+
+
+def text(values, key, default=None):
+    value = values.get(key, default)
+    if not isinstance(value, str) or not value.strip() or any(ord(c) < 32 for c in value):
+        raise ConfigError(f"Invalid configuration field: {key}")
+    return value.strip()
+
+
+def positive(values, key, default, *, integer=False):
+    # 显式排除布尔值、NaN 和无穷大，避免非法超时/容量值绕过普通数值比较。
+    value = values.get(key, default)
+    if (
+        type(value) not in (int, float)
+        or not math.isfinite(value)
+        or value <= 0
+        or (integer and type(value) is not int)
+    ):
+        raise ConfigError(f"Configuration field must be positive: {key}")
+    return value
+
+
+def url(value):
+    # 此处验证受信配置地址的结构；平台输出下载地址另在存储层执行公网 IP 检查。
+    try:
+        parsed = urlsplit(value)
+        _ = parsed.port  # Access validates malformed/out-of-range ports.
+        if (
+            parsed.scheme not in ("http", "https")
+            or not parsed.hostname
+            or parsed.username is not None
+            or parsed.password is not None
+            or parsed.query
+            or parsed.fragment
+            or any(c.isspace() or not c.isprintable() for c in value)
+        ):
+            raise ValueError
+    except (ValueError, TypeError):
+        raise ConfigError("Invalid configured HTTP(S) URL") from None
+    return value.rstrip("/")
+
+
+def provider_config(config: Config, provider: str) -> dict:
+    values = config.section(provider)
+    values["base_url"] = url(text(values, "base_url"))
+    values["api_key"] = text(values, "api_key")
+    if any(c.isspace() for c in values["api_key"]):
+        raise ConfigError("API key cannot contain whitespace")
+    values["timeout_seconds"] = positive(values, "timeout_seconds", 600)
+    values["poll_interval_seconds"] = positive(values, "poll_interval_seconds", 3)
+    if provider != "runninghub":
+        values["model"] = text(values, "model", "gpt-image-2.6")
+    return values

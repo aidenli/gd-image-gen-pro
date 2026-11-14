@@ -1,0 +1,41 @@
+import pytest
+
+from gd_image import Config, ConfigError, RelayClient, load_config
+from gd_image.config import provider_config
+
+
+def test_lazy_environment_and_redaction(tmp_path, monkeypatch):
+    monkeypatch.setenv("RELAY_TEST_KEY", "secret-value")
+    path = tmp_path / "config.yaml"
+    path.write_text(
+        "relay:\n  base_url: https://example.com/v1\n  api_key: ${RELAY_TEST_KEY}\nrunninghub:\n  api_key: ${MISSING_KEY}\n"
+    )
+    config = load_config(path)
+    assert provider_config(config, "relay")["api_key"] == "secret-value"
+    assert "secret-value" not in repr(config)
+    with pytest.raises(ConfigError):
+        config.section("runninghub")
+
+
+@pytest.mark.parametrize("value", [None, [], "text", 1])
+def test_invalid_root(value):
+    with pytest.raises(ConfigError):
+        Config(value)
+
+
+@pytest.mark.parametrize("value", [0, -1, True, "600", float("nan"), float("inf")])
+def test_invalid_timeout(value):
+    with pytest.raises(ConfigError):
+        provider_config(
+            Config(
+                {"relay": {"base_url": "https://example.com", "api_key": "key", "timeout_seconds": value}}
+            ),
+            "relay",
+        )
+
+
+async def test_close_owned_connection(config, storage):
+    async with RelayClient(config, storage=storage) as client:
+        assert not client._runtime.http.is_closed
+    assert client._runtime.http.is_closed
+    assert not storage._http.is_closed
