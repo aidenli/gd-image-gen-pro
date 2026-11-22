@@ -1,0 +1,56 @@
+from ..._runtime import Runtime
+from ...models import Result
+from .generate import generate
+
+
+class SeedanceClient:
+    def __init__(self, config, *, transport=None, storage=None):
+        self._runtime = Runtime(config, "seedance", transport=transport, storage=storage)
+
+    async def __aenter__(self):
+        return self
+
+    async def __aexit__(self, *exc):
+        await self.aclose()
+
+    async def aclose(self):
+        await self._runtime.close()
+
+    async def generate(
+        self,
+        *,
+        prompt: str,
+        model: str | None = None,
+        resolution: str = "1k",
+        aspect_ratio: str = "auto",
+        output_format: str = "png",
+        images: list | None = None,
+    ) -> Result:
+        return await generate(
+            self._runtime,
+            prompt=prompt,
+            model=model,
+            resolution=resolution,
+            aspect_ratio=aspect_ratio,
+            output_format=output_format,
+            images=images,
+        )
+
+    async def edit(
+        self,
+        *,
+        prompt: str,
+        images: list,
+        model: str | None = None,
+        resolution: str = "1k",
+        aspect_ratio: str = "auto",
+        output_format: str = "png",
+    ) -> Result:
+        return await self.generate(
+            prompt=prompt,
+            images=images,
+            model=model,
+            resolution=resolution,
+            aspect_ratio=aspect_ratio,
+            output_format=output_format,
+        )

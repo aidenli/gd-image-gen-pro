@@ -21,12 +21,12 @@ def config():
             },
             **{
                 p: {
-                    "base_url": "https://api.example.com" + ("" if p == "runninghub" else "/v1"),
+                    "base_url": "https://api.example.com" + ("" if p in ("runninghub", "seedance") else "/v1"),
                     "api_key": "test-key",
                     "timeout_seconds": 2,
                     "poll_interval_seconds": 0.001,
                 }
-                for p in ("relay", "t8star", "runninghub")
+                for p in ("relay", "t8star", "runninghub", "seedance")
             },
         }
     )

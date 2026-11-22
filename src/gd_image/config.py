@@ -100,6 +100,8 @@ def provider_config(config: Config, provider: str) -> dict:
         raise ConfigError("API key cannot contain whitespace")
     values["timeout_seconds"] = positive(values, "timeout_seconds", 600)
     values["poll_interval_seconds"] = positive(values, "poll_interval_seconds", 3)
-    if provider != "runninghub":
+    if provider == "seedance":
+        values["model"] = text(values, "model", "zhenzhen-image-g-v2.6-lowprice")
+    elif provider not in ("runninghub", "chenyu"):
         values["model"] = text(values, "model", "gpt-image-2.6")
     return values

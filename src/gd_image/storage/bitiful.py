@@ -22,7 +22,13 @@ from ..config import positive, text, url
 from ..errors import StorageError, ValidationError
 from ..models import Asset
 
-FORMATS = {"png": "image/png", "jpg": "image/jpeg", "webp": "image/webp", "mp4": "video/mp4"}
+FORMATS = {
+    "png": "image/png",
+    "jpg": "image/jpeg",
+    "webp": "image/webp",
+    "gif": "image/gif",
+    "mp4": "video/mp4",
+}
 
 
 def normalize_format(value):
@@ -31,7 +37,7 @@ def normalize_format(value):
     value = value.strip().lower().removeprefix(".")
     value = "jpg" if value == "jpeg" else value
     if value not in FORMATS:
-        raise ValidationError("Supported output formats: png, jpg, webp, mp4")
+        raise ValidationError("Supported output formats: png, jpg, webp, gif, mp4")
     return value
 
 
@@ -55,7 +61,7 @@ def inspect_file(path, max_pixels):
             with Image.open(path) as image:
                 if image.width * image.height > max_pixels:
                     raise ValueError
-                fmt = {"PNG": "png", "JPEG": "jpg", "WEBP": "webp"}.get(image.format)
+                fmt = {"PNG": "png", "JPEG": "jpg", "WEBP": "webp", "GIF": "gif"}.get(image.format)
                 if not fmt:
                     raise ValueError
                 # verify 检查结构后需重新打开；load 再强制解码像素，检测截断和损坏内容。
@@ -283,7 +289,6 @@ class BitifulStorage:
     async def upload_bytes(self, data: bytes) -> Asset:
         async with self.prepared(data=data) as (path, fmt, _):
             return await self.upload_prepared(path, fmt)
-
     async def upload_file(self, path: str | Path) -> Asset:
         async with self.prepared(path=path) as (prepared_path, fmt, _):
             return await self.upload_prepared(prepared_path, fmt)

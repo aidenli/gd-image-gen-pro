@@ -1,0 +1,20 @@
+from ..._runtime import Runtime
+from ...models import LocalMedia, Result
+from .workflow import upscale
+
+
+class ChenyuClient:
+    def __init__(self, config, *, transport=None, storage=None):
+        self._runtime = Runtime(config, "chenyu", transport=transport, storage=storage)
+
+    async def __aenter__(self):
+        return self
+
+    async def __aexit__(self, *exc):
+        await self.aclose()
+
+    async def aclose(self):
+        await self._runtime.close()
+
+    async def upscale(self, image: str | LocalMedia, method: str) -> Result:
+        return await upscale(self._runtime, image, method)

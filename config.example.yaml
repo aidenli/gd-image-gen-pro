@@ -48,3 +48,14 @@ runninghub:
   api_key: ${RUNNINGHUB_API_KEY}
   poll_interval_seconds: 3
   timeout_seconds: 600
+chenyu:
+  base_url: https://www.chenyu.cn
+  api_key: ${CHENYU_API_KEY}
+  poll_interval_seconds: 3
+  timeout_seconds: 600
+seedance:
+  base_url: https://api.seedance.nz
+  api_key: ${SEEDANCE_API_KEY}
+  model: zhenzhen-image-g-v2.6-lowprice
+  poll_interval_seconds: 3
+  timeout_seconds: 600

@@ -7,6 +7,7 @@ import re
 from .config import Config
 from .errors import ConfigError, ProviderError, ValidationError
 from .providers.relay import RelayClient
+from .providers.seedance import SeedanceClient
 from .providers.t8star import T8StarClient
 
 
@@ -66,6 +67,25 @@ class GPTImageClient:
         self._clients[identity] = client
         return client
 
+    def _seedance_configured(self):
+        try:
+            return bool(self._config.section("seedance", optional=True))
+        except ConfigError:
+            return False
+
+    def _seedance_client(self, resolution):
+        identity = ("seedance", resolution)
+        if identity in self._clients:
+            return self._clients[identity]
+        data = {"seedance": self._config.section("seedance")}
+        if self._storage is None:
+            data["storage"] = self._config.section("storage")
+        client = SeedanceClient(
+            Config(data), transport=self._transports.get("seedance"), storage=self._storage
+        )
+        self._clients[identity] = client
+        return client
+
     async def _run(self, operation, *, model, resolution, provider, aspect_ratio, output_format, **kwargs):
         output_format = output_format if output_format is not None else self._config.section("image", optional=True).get("output_format", "jpg")
         if output_format not in ("jpg", "jpeg", "png", "webp"):
@@ -100,7 +120,22 @@ class GPTImageClient:
         providers = (
             [provider] if provider != "auto" else (["relay", "t8star"] if resolution == "1k" else ["t8star"])
         )
+        # lowprice 是跨平台兜底：仅自动路由时追加，显式指定平台仍禁止切换。
+        if provider == "auto" and self._seedance_configured():
+            providers.append("seedance")
         for index, selected in enumerate(providers):
+            if selected == "seedance":
+                options = {
+                    key: kwargs[key]
+                    for key in ("prompt", "images", "resolution", "aspect_ratio", "output_format")
+                    if key in kwargs
+                }
+                try:
+                    return await self._seedance_client(resolution).generate(**options)
+                except ProviderError as exc:
+                    if index == len(providers) - 1 or exc.stage == "storage":
+                        raise
+                continue
             # 配置解析放在 try 外：路由或凭证错误应直接暴露，不能靠切换平台掩盖。
             # 每个低层调用重新建立预算，因此自动切换的总耗时可能达到两平台预算之和。
             client = self._client(selected, model, resolution)

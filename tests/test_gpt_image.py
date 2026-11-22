@@ -4,10 +4,10 @@ import json
 import httpx
 import pytest
 
-from gd_image import Config, GPTImageClient, ProviderError, ValidationError
+from gd_image import BitifulStorage, Config, GPTImageClient, ProviderError, ValidationError
 
 
-def routing_config():
+def routing_config(*, seedance=False):
     data = {"image": {"output_format": "png"}}
     for provider in ("relay", "t8star"):
         data[provider] = {
@@ -30,7 +30,54 @@ def routing_config():
     for routes in data["relay"]["routes"].values():
         for route in routes.values():
             del route["credential"]
+    if seedance:
+        data["seedance"] = {
+            "base_url": "https://seedance.example.com",
+            "api_key": "seedance-key",
+            "model": "zhenzhen-image-g-v2.6-lowprice",
+            "poll_interval_seconds": 0.001,
+            "timeout_seconds": 2,
+        }
     return Config(data)
+
+
+async def pinned(raw):
+    return httpx.URL(raw), httpx.URL(raw)
+
+
+async def test_seedance_fallback_after_relay_and_t8star_fail(config, s3, png, monkeypatch):
+    monkeypatch.setattr("gd_image.storage.bitiful.public_target", pinned)
+
+    def seedance(request):
+        assert request.headers["authorization"] == "Bearer seedance-key"
+        if request.method == "POST":
+            body = json.loads(request.content)
+            assert body["model"] == "zhenzhen-image-g-v2.6-lowprice" and body["resolution"] == "1k"
+            return httpx.Response(200, json={"task_id": "fallback"})
+        return httpx.Response(
+            200,
+            json={
+                "code": "success",
+                "data": {"status": "SUCCESS", "result_url": "https://media.example.com/out.png"},
+            },
+        )
+
+    storage = BitifulStorage(
+        config,
+        s3_client=s3,
+        download_transport=httpx.MockTransport(lambda request: httpx.Response(200, content=png)),
+    )
+    async with storage, GPTImageClient(
+        routing_config(seedance=True),
+        storage=storage,
+        transports={
+            "relay": httpx.MockTransport(lambda request: httpx.Response(503)),
+            "t8star": httpx.MockTransport(lambda request: httpx.Response(503)),
+            "seedance": httpx.MockTransport(seedance),
+        },
+    ) as client:
+        result = await client.generate(prompt="test")
+    assert result.provider == "seedance" and result.task_id == "fallback"
 
 
 async def test_fallback_and_credentials(storage, png):

@@ -14,6 +14,8 @@ from .gpt_image import GPTImageClient
 from .models import Asset, LocalMedia, NodeInput, Result, UploadedMedia
 from .providers.relay import RelayClient
 from .providers.runninghub import RunningHubClient
+from .providers.chenyu import ChenyuClient
+from .providers.seedance import SeedanceClient
 from .providers.t8star import T8StarClient
 from .storage import BitifulStorage
 
@@ -31,6 +33,8 @@ __all__ = [
     "RelayClient",
     "Result",
     "RunningHubClient",
+    "ChenyuClient",
+    "SeedanceClient",
     "SDKError",
     "StorageError",
     "SubmissionUnknownError",
