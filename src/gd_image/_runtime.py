@@ -4,8 +4,8 @@ from uuid import uuid4
 
 import httpx
 
-from .config import provider_config
-from .errors import NoMatchingOutputError, ProviderProtocolError, StorageError, ValidationError
+from .config import provider_config, provider_enabled
+from .errors import ConfigError, NoMatchingOutputError, ProviderProtocolError, StorageError, ValidationError
 from .models import Result
 from .storage import BitifulStorage
 from .storage.bitiful import normalize_format
@@ -38,6 +38,9 @@ class Runtime:
 
     def __init__(self, config, provider, *, transport=None, storage=None):
         self.provider = provider
+        enabled = provider_enabled(config, provider)
+        if not enabled:
+            raise ConfigError(f"{provider} provider is disabled by configuration")
         self.settings = provider_config(config, provider)
         self.storage = storage if storage is not None else BitifulStorage(config)
         # 外部注入的存储可能由多个 Client 共享，生命周期由调用方负责。

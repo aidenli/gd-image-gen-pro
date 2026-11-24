@@ -4,7 +4,7 @@ import asyncio
 import os
 import re
 
-from .config import Config
+from .config import Config, provider_enabled
 from .errors import ConfigError, ProviderError, ValidationError
 from .providers.relay import RelayClient
 from .providers.seedance import SeedanceClient
@@ -68,10 +68,15 @@ class GPTImageClient:
         return client
 
     def _seedance_configured(self):
+        if self._enabled("seedance") is not True:
+            return False
         try:
             return bool(self._config.section("seedance", optional=True))
         except ConfigError:
             return False
+
+    def _enabled(self, provider):
+        return provider_enabled(self._config, provider)
 
     def _seedance_client(self, resolution):
         identity = ("seedance", resolution)
@@ -115,14 +120,20 @@ class GPTImageClient:
             raise ValidationError("provider must be auto, relay or t8star")
         if provider == "relay" and resolution != "1k":
             raise ValidationError("relay supports only 1k")
+        if provider != "auto" and self._enabled(provider) is False:
+            raise ConfigError(f"{provider} provider is disabled by configuration")
         # 自动 1K 最多尝试 relay、t8star 各一次；2K 直接走 t8star，显式选平台则禁止切换。
         # resolution 同时选择路由和请求尺寸，不缩放或验收成品图片的真实尺寸。
         providers = (
-            [provider] if provider != "auto" else (["relay", "t8star"] if resolution == "1k" else ["t8star"])
+            [provider]
+            if provider != "auto"
+            else [item for item in (["relay", "t8star"] if resolution == "1k" else ["t8star"]) if self._enabled(item) is True]
         )
         # lowprice 是跨平台兜底：仅自动路由时追加，显式指定平台仍禁止切换。
         if provider == "auto" and self._seedance_configured():
             providers.append("seedance")
+        if not providers:
+            raise ValidationError("No image provider is enabled")
         for index, selected in enumerate(providers):
             if selected == "seedance":
                 options = {

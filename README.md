@@ -104,6 +104,8 @@ async with GPTImageClient(load_config()) as client:
 - model 为 flare/sunburst；resolution 为 1k/2k（大小写不敏感）；provider 为 auto/relay/t8star。
 - auto + 1k：先 relay，平台错误（包括限流重试耗尽、超时、网络结果未知、协议错误）后切到 t8star，一次调用至多切换一次。
 - auto + 2k：直接 t8star 的 -2k 模型与 standard_2k 凭证；relay + 2k 在请求前拒绝。
+- 每个平台支持 `enabled: false` 停用；自动路由会跳过停用平台，显式指定停用平台会直接报错。示例配置默认停用 relay（gdapi）。
+- 运行时可用 `GD_PROVIDER_<NAME>_ENABLED=0|1` 覆盖配置，服务端管理端即通过该变量下发开关。
 - 指定平台时禁止跨平台切换。配置、参数、取消、存储失败不触发切换；网络结果未知后切换可能让原任务继续生成并产生两边费用。
 - 每个平台尝试分别受其 timeout_seconds 约束；auto 总耗时可能为两平台预算之和。relay 429 在本平台最多尝试三次后切换。
 - 每条 model/resolution 路由缓存独立 Client，鉴权固定在该 Client 中，提交与轮询使用同一凭证，避免并发串 Key。

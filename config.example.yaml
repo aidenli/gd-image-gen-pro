@@ -9,6 +9,7 @@ storage:
   secret_access_key: ${BITIFUL_SECRET_ACCESS_KEY}
   cdn_base_url: https://res.guardianhealth.cn
 relay:
+  enabled: false
   base_url: https://sz.gdapi.xyz/v1
   api_key: ${RELAY_API_KEY}
   model: gpt-image-2.6
@@ -21,6 +22,7 @@ relay:
       1k:
         model: gpt-image-2.6-sunburst
 t8star:
+  enabled: true
   base_url: https://ai.t8star.org/v1
   model: gpt-image-2.6-flare
   poll_interval_seconds: 3
@@ -54,6 +56,7 @@ chenyu:
   poll_interval_seconds: 3
   timeout_seconds: 600
 seedance:
+  enabled: true
   base_url: https://api.seedance.nz
   api_key: ${SEEDANCE_API_KEY}
   model: zhenzhen-image-g-v2.6-lowprice

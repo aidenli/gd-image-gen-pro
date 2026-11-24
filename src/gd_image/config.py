@@ -94,6 +94,7 @@ def url(value):
 
 def provider_config(config: Config, provider: str) -> dict:
     values = config.section(provider)
+    values["enabled"] = provider_enabled(config, provider)
     values["base_url"] = url(text(values, "base_url"))
     values["api_key"] = text(values, "api_key")
     if any(c.isspace() for c in values["api_key"]):
@@ -105,3 +106,20 @@ def provider_config(config: Config, provider: str) -> dict:
     elif provider not in ("runninghub", "chenyu"):
         values["model"] = text(values, "model", "gpt-image-2.6")
     return values
+
+
+def provider_enabled(config: Config, provider: str) -> bool | None:
+    """Return the runtime switch, allowing the admin service to override config.yaml."""
+    try:
+        values = config.section(provider, exclude=("api_key",))
+    except ConfigError:
+        return None
+    override = os.environ.get(f"GD_PROVIDER_{provider.upper()}_ENABLED")
+    if override is not None:
+        if override not in ("0", "1"):
+            raise ConfigError(f"Invalid boolean override for {provider}")
+        return override == "1"
+    enabled = values.get("enabled", True)
+    if type(enabled) is not bool:
+        raise ConfigError("Configuration field must be a boolean: enabled")
+    return enabled

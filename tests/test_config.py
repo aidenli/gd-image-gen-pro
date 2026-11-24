@@ -1,7 +1,7 @@
 import pytest
 
 from gd_image import Config, ConfigError, RelayClient, load_config
-from gd_image.config import provider_config
+from gd_image.config import provider_config, provider_enabled
 
 
 def test_lazy_environment_and_redaction(tmp_path, monkeypatch):
@@ -15,6 +15,26 @@ def test_lazy_environment_and_redaction(tmp_path, monkeypatch):
     assert "secret-value" not in repr(config)
     with pytest.raises(ConfigError):
         config.section("runninghub")
+
+
+def test_provider_enabled_flag_defaults_true_and_validates_boolean():
+    base = {"base_url": "https://example.com", "api_key": "key"}
+    assert provider_config(Config({"relay": base}), "relay")["enabled"] is True
+    assert provider_config(Config({"relay": {**base, "enabled": False}}), "relay")["enabled"] is False
+    with pytest.raises(ConfigError):
+        provider_config(Config({"relay": {**base, "enabled": "false"}}), "relay")
+
+
+def test_provider_enabled_environment_override(monkeypatch):
+    base = {"base_url": "https://example.com", "api_key": "key"}
+    config = Config({"relay": {**base, "enabled": True}})
+    monkeypatch.setenv("GD_PROVIDER_RELAY_ENABLED", "0")
+    assert provider_enabled(config, "relay") is False
+    monkeypatch.setenv("GD_PROVIDER_RELAY_ENABLED", "1")
+    assert provider_enabled(config, "relay") is True
+    monkeypatch.setenv("GD_PROVIDER_RELAY_ENABLED", "yes")
+    with pytest.raises(ConfigError):
+        provider_enabled(config, "relay")
 
 
 @pytest.mark.parametrize("value", [None, [], "text", 1])

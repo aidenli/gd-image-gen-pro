@@ -4,10 +4,10 @@ import json
 import httpx
 import pytest
 
-from gd_image import BitifulStorage, Config, GPTImageClient, ProviderError, ValidationError
+from gd_image import BitifulStorage, Config, ConfigError, GPTImageClient, ProviderError, ValidationError
 
 
-def routing_config(*, seedance=False):
+def routing_config(*, seedance=False, enabled=None):
     data = {"image": {"output_format": "png"}}
     for provider in ("relay", "t8star"):
         data[provider] = {
@@ -38,6 +38,8 @@ def routing_config(*, seedance=False):
             "poll_interval_seconds": 0.001,
             "timeout_seconds": 2,
         }
+    for provider, value in (enabled or {}).items():
+        data[provider]["enabled"] = value
     return Config(data)
 
 
@@ -143,6 +145,66 @@ async def test_forced_provider_no_fallback(storage):
     ) as client:
         with pytest.raises(ProviderError):
             await client.generate(prompt="test", provider="relay")
+
+
+async def test_disabled_relay_is_skipped_in_auto_routing(storage):
+    calls = []
+
+    def t8(request):
+        calls.append("t8star")
+        return httpx.Response(503)
+
+    async with GPTImageClient(
+        routing_config(enabled={"relay": False}),
+        storage=storage,
+        transports={
+            "relay": httpx.MockTransport(lambda request: httpx.Response(200, json={"task_id": "should-not-run"})),
+            "t8star": httpx.MockTransport(t8),
+        },
+    ) as client:
+        with pytest.raises(ProviderError):
+            await client.generate(prompt="test")
+    assert calls == ["t8star"]
+
+
+async def test_environment_override_disables_relay(storage, monkeypatch):
+    calls = []
+
+    def t8(request):
+        calls.append("t8star")
+        return httpx.Response(503)
+
+    monkeypatch.setenv("GD_PROVIDER_RELAY_ENABLED", "0")
+    async with GPTImageClient(
+        routing_config(),
+        storage=storage,
+        transports={
+            "relay": httpx.MockTransport(lambda request: httpx.Response(200, json={"task_id": "should-not-run"})),
+            "t8star": httpx.MockTransport(t8),
+        },
+    ) as client:
+        with pytest.raises(ProviderError):
+            await client.generate(prompt="test")
+    assert calls == ["t8star"]
+
+
+async def test_disabled_provider_rejected_when_explicit(storage):
+    async with GPTImageClient(
+        routing_config(enabled={"relay": False}),
+        storage=storage,
+        transports={"relay": httpx.MockTransport(lambda request: httpx.Response(200))},
+    ) as client:
+        with pytest.raises(ConfigError):
+            await client.generate(prompt="test", provider="relay")
+
+
+async def test_all_disabled_reports_no_provider(storage):
+    async with GPTImageClient(
+        routing_config(enabled={"relay": False, "t8star": False}),
+        storage=storage,
+    ) as client:
+        with pytest.raises(ValidationError):
+            await client.generate(prompt="test")
 
 @pytest.mark.parametrize('operation', ['generate', 'edit'])
 @pytest.mark.parametrize('ratio,size', [('1:1','1024x1024'),('3:4','1024x1360'),('16:9','1536x864'),('4:3','1360x1024'),('9:16','864x1536'),('2:3','1024x1536'),('3:2','1536x1024'),('21:9','1792x768')])
