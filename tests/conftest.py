@@ -1,3 +1,5 @@
+# 模块：回归测试 conftest
+# 业务：验证对应模块的核心行为，防止后续改动回退。
 from io import BytesIO
 
 import pytest

@@ -1,4 +1,6 @@
 """Explicit paid integration check; never collected by pytest."""
+# 模块：SDK 付费链路验收示例
+# 业务：显式调用真实 provider，仅用于人工验收，pytest 不收集。
 
 import argparse
 import asyncio

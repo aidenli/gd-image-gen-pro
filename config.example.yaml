@@ -1,3 +1,5 @@
+# 模块：SDK 配置样例
+# 业务：只含占位符与环境变量引用，不含真实密钥。
 image:
   output_format: jpg # jpg/jpeg/png/webp; per-call output_format overrides this
 

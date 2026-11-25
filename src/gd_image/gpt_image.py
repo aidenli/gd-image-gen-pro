@@ -1,4 +1,7 @@
 """Resolution-based routing without shared mutable authentication headers."""
+# 模块：SDK 门面客户端
+# 业务：按分辨率、平台和备份策略路由到具体 provider。
+# 核心：auto 模式按优先级尝试 provider；显式 provider 禁用自动切换；低价模型作为 flare/sunburst 失败后的备份。
 
 import asyncio
 import os
@@ -13,6 +16,7 @@ from .providers.t8star import T8StarClient
 
 class GPTImageClient:
     """1K: relay then t8star; 2K: t8star. Explicit provider disables fallback."""
+    # 门面层只做路由与备份，不改平台请求协议；每个 provider 的参数校验留在各自客户端。
 
     def __init__(self, config, *, transports=None, storage=None):
         self._config = config
@@ -68,6 +72,7 @@ class GPTImageClient:
         return client
 
     def _seedance_configured(self):
+        # 低价模型只在开关打开且配置节存在时进入备份候选，避免缺配置导致误路由。
         if self._enabled("seedance") is not True:
             return False
         try:
@@ -76,6 +81,7 @@ class GPTImageClient:
             return False
 
     def _enabled(self, provider):
+        # enabled 的管理端覆盖值优先于 config.yaml；未配置的 provider 返回 None 表示不参与判断。
         return provider_enabled(self._config, provider)
 
     def _seedance_client(self, resolution):
@@ -92,6 +98,7 @@ class GPTImageClient:
         return client
 
     async def _run(self, operation, *, model, resolution, provider, aspect_ratio, output_format, **kwargs):
+        # 统一入口：先校验格式/模型/比例/平台，再按 enabled 开关构造候选平台列表。
         output_format = output_format if output_format is not None else self._config.section("image", optional=True).get("output_format", "jpg")
         if output_format not in ("jpg", "jpeg", "png", "webp"):
             raise ValidationError("output_format must be jpg, jpeg, png or webp")
@@ -134,6 +141,7 @@ class GPTImageClient:
             providers.append("seedance")
         if not providers:
             raise ValidationError("No image provider is enabled")
+        # 依次尝试候选平台；只有 ProviderError 才允许换下一个，避免用备份掩盖参数错误。
         for index, selected in enumerate(providers):
             if selected == "seedance":
                 options = {

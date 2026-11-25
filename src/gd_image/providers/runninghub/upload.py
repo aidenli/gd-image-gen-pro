@@ -1,3 +1,5 @@
+# 模块：SDK runninghub upload
+# 业务：实现该平台的请求构造、轮询或结果解析，与其他平台保持隔离。
 from ..._http import request_json
 from ...errors import ProviderProtocolError
 from .platform import success

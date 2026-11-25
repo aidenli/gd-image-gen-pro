@@ -1,3 +1,5 @@
+# 模块：回归测试 test_config
+# 业务：验证对应模块的核心行为，防止后续改动回退。
 import pytest
 
 from gd_image import Config, ConfigError, RelayClient, load_config

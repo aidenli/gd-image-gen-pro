@@ -1,3 +1,5 @@
+# 模块：SDK 公共入口
+# 业务：暴露配置加载与客户端类型。
 from .config import Config, load_config
 from .errors import (
     ConfigError,

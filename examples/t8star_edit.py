@@ -1,3 +1,5 @@
+# 模块：SDK 示例 t8star_edit
+# 业务：演示如何调用对应 provider，不作为生产入口。
 import argparse
 import asyncio
 

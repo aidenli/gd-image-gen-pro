@@ -1,3 +1,5 @@
+# 模块：SDK 示例 relay_generate
+# 业务：演示如何调用对应 provider，不作为生产入口。
 import asyncio
 
 from gd_image import RelayClient, load_config

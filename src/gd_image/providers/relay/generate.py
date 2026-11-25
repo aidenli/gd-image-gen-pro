@@ -1,3 +1,5 @@
+# 模块：SDK relay generate
+# 业务：实现该平台的请求构造、轮询或结果解析，与其他平台保持隔离。
 from ..._http import Call, budget
 from .platform import payload, submit
 

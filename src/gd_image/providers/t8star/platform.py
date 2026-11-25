@@ -1,3 +1,5 @@
+# 模块：SDK t8star platform
+# 业务：实现该平台的请求构造、轮询或结果解析，与其他平台保持隔离。
 import asyncio
 import mimetypes
 from contextlib import ExitStack

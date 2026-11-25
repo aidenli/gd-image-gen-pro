@@ -1,3 +1,5 @@
+# 模块：Python 包元数据
+# 业务：定义构建系统、依赖、打包范围与项目版本。
 [build-system]
 requires = ["hatchling>=1.25"]
 build-backend = "hatchling.build"

@@ -1,3 +1,5 @@
+# 模块：SDK 运行时上下文
+# 业务：管理日志、请求标识与资源生命周期。
 import logging
 from pathlib import Path
 from uuid import uuid4

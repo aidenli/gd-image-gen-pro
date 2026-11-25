@@ -1,3 +1,6 @@
+# 模块：缤纷云对象存储
+# 业务：上传结果资源并生成 CDN 访问 URL。
+# 核心：PNG 结果不再在 SDK 内转 JPG；由调用方决定交付格式，避免后缀与实际内容不一致。
 import asyncio
 import base64
 import binascii

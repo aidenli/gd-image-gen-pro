@@ -1,3 +1,5 @@
+# 模块：SDK 数据模型
+# 业务：定义请求、结果、图片资产与任务状态。
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any

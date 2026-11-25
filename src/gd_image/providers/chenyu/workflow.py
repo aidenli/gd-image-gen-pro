@@ -1,3 +1,6 @@
+# 模块：Chenyu 放大工作流
+# 业务：独立调用 Klein / SeedVR2 高清放大，并交付结果图。
+# 核心：与 RunningHub 逻辑隔离；默认「放大至像素（百万）」为 8；结果按平台回调结构取图后上传云存储。
 import asyncio
 from uuid import uuid4
 
@@ -7,6 +10,7 @@ from ...errors import ProviderError, ProviderProtocolError, ValidationError
 from ...models import LocalMedia
 
 WORKFLOWS = {
+    # 两套工作流分别维护 workflow/version/输入图节点，避免把 Chenyu 当成 RunningHub 的别名。
     "klein": ("wf_e1d0ca6a785f9f13b922", "wfr_af434ee0ea531e0eb117", "node_1_image"),
     "seedvr2": ("wf_75f2e9bf0f8339f06c54", "wfr_3bb023b22e6670065c8a", "node_224_image"),
 }
@@ -21,6 +25,7 @@ def success(body, call):
 
 
 async def upscale(runtime, image, method):
+    # 流程：本地图上传为 asset_uri → 提交工作流 → 轮询 run_order_id → 从 outputs 收集结果 URL。
     if method not in WORKFLOWS:
         raise ValidationError("method must be klein or seedvr2")
     if isinstance(image, LocalMedia):
@@ -43,6 +48,7 @@ async def upscale(runtime, image, method):
         if not isinstance(image, str) or not image.startswith(("asset://", "http://", "https://", "data:")):
             raise ProviderProtocolError("Chenyu upload has no usable asset URI", **call.details())
         call.stage = "submit"
+        # 两种放大工作流都把「放大至像素（百万）」固定为 8；Klein 另需 UHD 文本与采样器参数。
         inputs = {image_key: image, ("node_3_megapixels" if method == "klein" else "node_222_megapixels"): 8}
         if method == "klein":
             inputs.update(node_12_text="UHD, 4K", node_66_sampler_name="euler", node_66_scheduler="simple")
@@ -63,6 +69,7 @@ async def upscale(runtime, image, method):
             status = execution.get("status")
             normalized_status = status.lower() if isinstance(status, str) else status
             if normalized_status in ("succeeded", "success", "completed", "complete"):
+                # 平台 outputs 是「节点名 -> URL 列表」；只取字符串 URL，结果交付格式由 runtime.deliver 决定。
                 outputs = execution.get("outputs")
                 urls = [url for values in (outputs or {}).values() if isinstance(values, list) for url in values if isinstance(url, str) and url]
                 if not urls:

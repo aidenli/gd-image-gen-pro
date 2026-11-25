@@ -1,4 +1,6 @@
 """Public errors contain safe diagnostics, never raw upstream responses."""
+# 模块：公开错误类型
+# 业务：只暴露安全诊断字段，不回传平台原文、鉴权信息或带签名地址。
 
 
 # 只暴露安全诊断字段，不拼接平台原文、鉴权信息或带签名的输出地址。

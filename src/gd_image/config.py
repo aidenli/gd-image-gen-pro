@@ -1,3 +1,6 @@
+# 模块：SDK 配置解析
+# 业务：读取 YAML、环境变量、平台开关与凭据校验。
+# 核心：enabled 支持 config.yaml 与 GD_PROVIDER_<NAME>_ENABLED 覆盖，管理端开关通过后者传入 Worker。
 import math
 import os
 import re
@@ -93,6 +96,7 @@ def url(value):
 
 
 def provider_config(config: Config, provider: str) -> dict:
+    # 所有平台统一补齐 enabled/URL/key/超时/轮询间隔/默认模型，具体协议由各 provider 客户端解释。
     values = config.section(provider)
     values["enabled"] = provider_enabled(config, provider)
     values["base_url"] = url(text(values, "base_url"))
@@ -110,6 +114,7 @@ def provider_config(config: Config, provider: str) -> dict:
 
 def provider_enabled(config: Config, provider: str) -> bool | None:
     """Return the runtime switch, allowing the admin service to override config.yaml."""
+    # 管理端写入的 GD_PROVIDER_<NAME>_ENABLED 优先；否则读 config.yaml 的 enabled，默认开启。
     try:
         values = config.section(provider, exclude=("api_key",))
     except ConfigError:

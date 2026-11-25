@@ -1,3 +1,5 @@
+# 模块：异步 HTTP 基础
+# 业务：统一超时、重试、响应解析与错误归一化。
 import asyncio
 import math
 import random
