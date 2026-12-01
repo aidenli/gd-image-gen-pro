@@ -95,6 +95,39 @@ async def test_gif_rejects_explicit_ratio(config, storage):
             await client.generate(prompt="test", output_format="gif", aspect_ratio="1:1")
 
 
+async def test_nano_banana_payload_omits_format(config, s3, png, monkeypatch):
+    monkeypatch.setattr("gd_image.storage.bitiful.public_target", pinned)
+    posts = []
+
+    def handle(request):
+        if request.method == "POST":
+            posts.append(json.loads(request.content))
+            return httpx.Response(200, json={"id": "task_nb"})
+        return httpx.Response(
+            200,
+            json={"code": "success", "data": {"status": "SUCCESS", "result_url": "https://media.example.com/out.png"}},
+        )
+
+    client, storage = await client_for(config, s3, handle, png)
+    async with storage, client:
+        await client.generate(
+            prompt="test",
+            model="zhenzhen-image-nb-2.1-lowprice",
+            resolution="2k",
+            output_format="jpeg",
+            images=["https://media.example.com/ref.png"],
+        )
+
+    assert posts[0] == {
+        "model": "zhenzhen-image-nb-2.1-lowprice",
+        "prompt": "test",
+        "n": 1,
+        "size": "auto",
+        "metadata": {"resolution": "2k"},
+        "images": ["https://media.example.com/ref.png"],
+    }
+
+
 async def test_edit_uploads_reference(config, s3, png, tmp_path, monkeypatch):
     monkeypatch.setattr("gd_image.storage.bitiful.public_target", pinned)
     uploads, posts = [], []

@@ -13,6 +13,7 @@ PENDING = ("NOT_START", "SUBMITTED", "QUEUED", "IN_PROGRESS", "PROCESSING", "RUN
 FORMATS = ("png", "jpeg", "webp", "gif")
 SIZES = ("auto", "1:1", "3:2", "2:3", "3:4", "4:3", "16:9", "9:16", "21:9")
 MAX_IMAGES = 16
+NANO_BANANA = "zhenzhen-image-nb-2.1-lowprice"
 
 
 def success(body, call):
@@ -28,6 +29,20 @@ def success(body, call):
 def payload(prompt, model, resolution, aspect_ratio, output_format, images=None):
     nonempty(prompt, "prompt")
     nonempty(model, "model")
+    if model == NANO_BANANA:
+        if resolution not in ("1k", "2k"):
+            raise ValidationError("resolution must be 1k or 2k")
+        if output_format == "gif":
+            raise ValidationError("Nano Banana does not support GIF")
+        if not isinstance(aspect_ratio, str) or aspect_ratio not in SIZES:
+            raise ValidationError("Unsupported aspect_ratio")
+        if images and len(images) > 14:
+            raise ValidationError("Nano Banana supports at most 14 images")
+        # Nano Banana 不接受 output_format/quality，格式由上游决定。
+        body = {"model": model, "prompt": prompt, "n": 1, "size": aspect_ratio, "metadata": {"resolution": resolution}}
+        if images:
+            body["images"] = images
+        return body
     output_format = "jpeg" if output_format == "jpg" else output_format
     if resolution not in ("1k", "2k"):
         raise ValidationError("resolution must be 1k or 2k")
@@ -88,14 +103,8 @@ async def generate(runtime, *, prompt, model, resolution, aspect_ratio, output_f
     call = Call("seedance", runtime.settings["timeout_seconds"])
     async with budget(call):
         image_urls = await upload_images(runtime, images, call) if images else None
-        body = payload(
-            prompt,
-            model or runtime.settings["model"],
-            resolution,
-            aspect_ratio,
-            output_format,
-            image_urls,
-        )
+        model = model or runtime.settings["model"]
+        body = payload(prompt, model, resolution, aspect_ratio, output_format, image_urls)
         call.stage = "submit"
         submitted = success(
             await request_json(
@@ -142,7 +151,7 @@ async def generate(runtime, *, prompt, model, resolution, aspect_ratio, output_f
                     [{"url": result_url}],
                     call,
                     formats=None if static else [output_format],
-                    expected=output_format,
+                    expected=None if model == NANO_BANANA else output_format,
                 )
             if status in FAILURE:
                 raise ProviderError("Seedance task failed", **call.details())
