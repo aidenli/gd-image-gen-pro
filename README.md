@@ -13,7 +13,7 @@
 
 ## 目录
 
-- [1. 六个客户端](#1-六个客户端)
+- [1. 七个客户端](#1-七个客户端)
 - [2. 安装与快速开始](#2-安装与快速开始)
 - [3. 结果模型：纯内存二进制流](#3-结果模型纯内存二进制流)
 - [4. 常用调用示例](#4-常用调用示例)
@@ -22,20 +22,23 @@
 - [7. 安全与资源契约](#7-安全与资源契约)
 - [8. 开发与验证](#8-开发与验证)
 
-## 1. 六个客户端
+## 1. 七个客户端
 
 | 客户端 | 定位 | 主要方法 |
 |---|---|---|
 | `GPTImageClient` | 统一路由入口：按 `model` + `resolution` + `provider` 选择 relay/t8star，并可在失败后用 Seedance 低价模型兜底 | `generate`、`edit`、`aclose` |
+| `UpscaleClient` | **推荐放大入口**：按具体算法名 `klein` / `seedvr2` 选择高清放大工作流，对业务方屏蔽底层平台 | `upscale`、`aclose` |
 | `RelayClient` | 自建/中转站，OpenAI 风格同步生图与编辑 | `generate`、`edit`、`aclose` |
 | `T8StarClient` | t8star 异步任务，提交后轮询 | `generate`、`edit`、`aclose` |
 | `SeedanceClient` | Seedance 生图、GIF 动图、参考图编辑、Nano Banana 模型 | `generate`、`edit`、`aclose` |
 | `RunningHubClient` | 执行 RunningHub 工作流，上传输入素材并按格式筛选结果 | `run_workflow`、`aclose` |
-| `ChenyuClient` | Chenyu 高清放大，支持 `klein` 与 `seedvr2` 两套工作流 | `upscale`、`aclose` |
+| `ChenyuClient` | Chenyu 低层平台客户端（`klein` / `seedvr2` 放大）；业务方一般用 `UpscaleClient` | `upscale`、`aclose` |
 
 所有客户端都支持 `async with`，退出时自动 `aclose()`；也可以显式 `await client.aclose()`。
 
 > `GPTImageClient` 的 `provider` 只接受 `auto`、`relay`、`t8star`。Seedance 只在 `auto` 路由末尾作为兜底，不能通过 `provider="seedance"` 显式选择；需要 GIF、Nano Banana、参考图编辑时直接使用 `SeedanceClient`。
+
+> `UpscaleClient` 的 `provider` 只接受 `auto`、`chenyu`；`auto` 会自动跳过 `enabled: false` 的平台。
 
 ## 2. 安装与快速开始
 
@@ -220,7 +223,7 @@ async with SeedanceClient(load_config("config.yaml")) as client:
 
 约束速记：GIF 只能文生图且 `aspect_ratio="auto"`；Nano Banana 不支持 GIF、最多 14 张参考图；本地参考图会先上传到平台，`http(s)` URL 原样传递。
 
-### 4.4 `ChenyuClient.upscale`
+### 4.4 `ChenyuClient.upscale`（低层平台客户端）
 
 ```python
 async with ChenyuClient(load_config("config.yaml")) as client:
@@ -231,7 +234,7 @@ async with ChenyuClient(load_config("config.yaml")) as client:
         print(result.provider, result.assets[0].format, result.assets[0].size)
 ```
 
-字符串分支只接受 `http(s)` URL；本地文件请用 `LocalMedia("...")` 包装。两套工作流都会把“放大至像素（百万）”固定为 `8`。
+字符串分支只接受 `http(s)` URL；本地文件请用 `LocalMedia("...")` 包装。两套工作流都会把“放大至像素（百万）”固定为 `8`。业务方推荐改用 `UpscaleClient`（见 4.7），由它屏蔽底层平台。
 
 ### 4.5 `RunningHubClient.run_workflow`
 
@@ -270,6 +273,23 @@ async with RelayClient(load_config("config.yaml")) as client:
     with asset.open_stream() as stream:
         first_chunk = stream.read(1024)
 ```
+
+### 4.7 `UpscaleClient`：按算法名放大（推荐）
+
+业务方只给具体算法名 `klein` / `seedvr2`，不用关心底层是哪家平台。
+
+```python
+from gd_image import LocalMedia, UpscaleClient, load_config
+
+async with UpscaleClient(load_config("config.yaml")) as client:
+    local = await client.upscale(LocalMedia("references/input.png"), "klein")
+    remote = await client.upscale("https://assets.example.com/input.png", "seedvr2")
+
+    for result in (local, remote):
+        print(result.provider, result.assets[0].format, result.assets[0].size)
+```
+
+`provider` 只接受 `auto`（默认）和 `chenyu`；`auto` 会跳过 `enabled: false` 的平台。当前底层固定为 `chenyu`，`ChenyuClient` 作为低层平台客户端保留。
 
 ## 5. 配置说明
 

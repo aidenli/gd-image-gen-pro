@@ -34,22 +34,23 @@
 
 ### 0.3 配置对象
 
-所有 Client 构造函数的第一个参数都是 `config`，类型为 `gd_image.config.Config`。通常通过 `load_config("config.yaml")` 获取。低层平台 Client 在构造时校验平台是否启用、`base_url`/`api_key` 是否存在、超时与轮询参数是否合法；未配置或 `enabled: false` 的平台会抛 `ConfigError`。`GPTImageClient` 只在首次选中某条 relay/t8star 路由时才构造并校验对应低层 Client。
+所有 Client 构造函数的第一个参数都是 `config`，类型为 `gd_image.config.Config`。通常通过 `load_config("config.yaml")` 获取。低层平台 Client 在构造时校验平台是否启用、`base_url`/`api_key` 是否存在、超时与轮询参数是否合法；未配置或 `enabled: false` 的平台会抛 `ConfigError`。`GPTImageClient` 只在首次选中某条 relay/t8star 路由时才构造并校验对应低层 Client；`UpscaleClient` 同样只在首次选中某个放大平台时才构造。
 
 ---
 
 ## 1. 公开导出清单
 
-`from gd_image import ...` 可导入的名字以 `src/gd_image/__init__.py` 的 `__all__` 为准，共 22 个：
+`from gd_image import ...` 可导入的名字以 `src/gd_image/__init__.py` 的 `__all__` 为准，共 23 个：
 
 | 分类 | 名称 | 说明 |
 |---|---|---|
 | 统一入口 | `GPTImageClient` | 按模型/分辨率/平台路由到 relay、t8star，并可选用 Seedance 兜底 |
+| 统一入口 | `UpscaleClient` | 按算法名 `klein` / `seedvr2` 放大，对业务方屏蔽底层平台 |
 | 平台客户端 | `RelayClient` | 自建/中转站同步生图与编辑 |
 | 平台客户端 | `T8StarClient` | t8star 异步任务生图与编辑 |
 | 平台客户端 | `SeedanceClient` | Seedance 生图、GIF 动图、参考图编辑、Nano Banana |
 | 平台客户端 | `RunningHubClient` | RunningHub 工作流执行 |
-| 平台客户端 | `ChenyuClient` | Chenyu 的 `klein` / `seedvr2` 放大 |
+| 平台客户端 | `ChenyuClient` | Chenyu 低层平台客户端，`klein` / `seedvr2` 放大 |
 | 配置 | `Config` | 配置对象，按节惰性解析 |
 | 配置 | `load_config` | 从 YAML 文件加载 `Config` |
 | 模型 | `Asset` | 单个内存二进制资产 |
@@ -688,6 +689,32 @@ class ChenyuClient:
 - 平台拒绝时 `ProviderError.code` 为平台 `code`，message 中可能包含截断至 200 字符的 `msg`。
 
 > 注意：`upscale` 的字符串分支只走 URL；传普通本地路径字符串不会被视为文件路径。本地文件请使用 `LocalMedia("path")`。Chenyu 的上传与提交使用普通请求语义，网络传输失败会抛 `ProviderError("Platform transport failed")`，而不是 `SubmissionUnknownError`。
+
+### 4.8 `UpscaleClient`（推荐的放大入口）
+
+```python
+class UpscaleClient:
+    def __init__(self, config, *, transports=None)
+    async def upscale(self, image: str | LocalMedia, method: str, *, provider: str = "auto") -> Result
+    async def aclose(self)
+```
+
+| 参数 | 类型 | 默认值 | 说明 |
+|---|---|---|---|
+| `image` | `str \| LocalMedia` | 必填 | 本地文件用 `LocalMedia` 包装；字符串形式仅支持 `http://`/`https://` URL |
+| `method` | `str` | 必填 | 具体算法名：`klein` 或 `seedvr2` |
+| `provider` | `str` | `"auto"` | `auto` 或 `chenyu`；显式平台禁用自动切换 |
+
+行为：
+
+- 门面只做平台选择与转发；`method` 的合法性由底层算法实现校验，非 `klein`/`seedvr2` 时抛 `ValidationError("method must be klein or seedvr2")`。
+- `provider` 不是 `auto`/`chenyu` 时抛 `ValidationError("provider must be auto or chenyu")`。
+- 显式 `provider="chenyu"` 且 `chenyu.enabled = false`（含环境变量覆盖）时抛 `ConfigError("chenyu provider is disabled by configuration")`。
+- `provider="auto"` 只从 `provider_enabled(...) is True` 的平台中选；当前候选只有 `chenyu`，全部未启用时抛 `ValidationError("No upscale provider is enabled")`。
+- 当前底层固定为 `ChenyuClient`，按平台懒加载并缓存；`ChenyuClient` 作为低层平台客户端保留，协议细节见 4.7。
+- 只有 `ProviderError` 会进入兜底循环；`exc.stage == "media"` 或已无候选时直接抛出（与 `GPTImageClient` 一致）。
+- `transports` 可传 `{"chenyu": ..., "media": ...}` 注入 `httpx` 传输；`aclose()` 先关全部子客户端，再在 `finally` 中幂等关闭共享媒体下载器。
+- 关闭后再调用 `upscale` 抛 `ValidationError("Client is closed")`；`aclose()` 可重复调用。
 
 ---
 

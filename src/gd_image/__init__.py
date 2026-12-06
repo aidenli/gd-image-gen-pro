@@ -19,6 +19,7 @@ from .providers.relay import RelayClient
 from .providers.runninghub import RunningHubClient
 from .providers.seedance import SeedanceClient
 from .providers.t8star import T8StarClient
+from .upscale import UpscaleClient
 
 __all__ = [
     "Asset",
@@ -41,6 +42,7 @@ __all__ = [
     "T8StarClient",
     "TaskTimeoutError",
     "UploadedMedia",
+    "UpscaleClient",
     "ValidationError",
     "load_config",
 ]
