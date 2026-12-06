@@ -1,33 +1,33 @@
 # 模块：SDK 公共入口
-# 业务：暴露配置加载与客户端类型。
+# 业务：暴露配置加载、纯内存结果模型与客户端类型。
 from .config import Config, load_config
 from .errors import (
     ConfigError,
+    MediaError,
     NoMatchingOutputError,
     ProviderError,
     ProviderProtocolError,
     SDKError,
-    StorageError,
     SubmissionUnknownError,
     TaskTimeoutError,
     ValidationError,
 )
 from .gpt_image import GPTImageClient
 from .models import Asset, LocalMedia, NodeInput, Result, UploadedMedia
+from .providers.chenyu import ChenyuClient
 from .providers.relay import RelayClient
 from .providers.runninghub import RunningHubClient
-from .providers.chenyu import ChenyuClient
 from .providers.seedance import SeedanceClient
 from .providers.t8star import T8StarClient
-from .storage import BitifulStorage
 
 __all__ = [
     "Asset",
-    "BitifulStorage",
+    "ChenyuClient",
     "Config",
     "ConfigError",
     "GPTImageClient",
     "LocalMedia",
+    "MediaError",
     "NoMatchingOutputError",
     "NodeInput",
     "ProviderError",
@@ -35,10 +35,8 @@ __all__ = [
     "RelayClient",
     "Result",
     "RunningHubClient",
-    "ChenyuClient",
-    "SeedanceClient",
     "SDKError",
-    "StorageError",
+    "SeedanceClient",
     "SubmissionUnknownError",
     "T8StarClient",
     "TaskTimeoutError",

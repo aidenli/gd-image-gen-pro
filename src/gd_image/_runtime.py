@@ -1,16 +1,14 @@
 # 模块：SDK 运行时上下文
-# 业务：管理日志、请求标识与资源生命周期。
+# 业务：管理日志、请求标识、纯内存媒体交付与资源生命周期。
 import logging
 from pathlib import Path
-from uuid import uuid4
 
 import httpx
 
+from ._media import FORMATS, MediaDownloader, normalize_format
 from .config import provider_config, provider_enabled
-from .errors import ConfigError, NoMatchingOutputError, ProviderProtocolError, StorageError, ValidationError
-from .models import Result
-from .storage import BitifulStorage
-from .storage.bitiful import normalize_format
+from .errors import ConfigError, MediaError, NoMatchingOutputError, ProviderProtocolError, ValidationError
+from .models import Asset, Result
 
 
 def nonempty(value, label):
@@ -36,17 +34,28 @@ def files(images):
 
 
 class Runtime:
-    """Composition helper: connection lifetime and delivery, not a provider base class."""
+    """Composition helper: connection lifetime and in-memory media output, not a provider base class."""
 
-    def __init__(self, config, provider, *, transport=None, storage=None):
+    def __init__(
+        self,
+        config,
+        provider,
+        *,
+        transport=None,
+        download_transport=None,
+        media_downloader=None,
+    ):
+        self._config = config
         self.provider = provider
         enabled = provider_enabled(config, provider)
         if not enabled:
             raise ConfigError(f"{provider} provider is disabled by configuration")
         self.settings = provider_config(config, provider)
-        self.storage = storage if storage is not None else BitifulStorage(config)
-        # 外部注入的存储可能由多个 Client 共享，生命周期由调用方负责。
-        self.owns_storage = storage is None
+        # 外部注入的下载器可能由多个 Client 共享，生命周期由调用方负责。
+        self._media = media_downloader or MediaDownloader.from_config(
+            config, download_transport=download_transport
+        )
+        self._owns_media = media_downloader is None
         # 平台鉴权只随显式请求发送；禁用环境代理和自动重定向，避免隐式改变请求去向。
         self.http = httpx.AsyncClient(transport=transport, trust_env=False, follow_redirects=False)
 
@@ -54,8 +63,8 @@ class Runtime:
         try:
             await self.http.aclose()
         finally:
-            if self.owns_storage:
-                await self.storage.aclose()
+            if self._owns_media:
+                await self._media.aclose()
 
     def endpoint(self, path):
         return self.settings["base_url"] + path
@@ -65,9 +74,10 @@ class Runtime:
         return {"Authorization": f"Bearer {self.settings['api_key']}"}
 
     async def deliver(self, outputs, call, *, formats=None, expected=None, transparent=False):
+        call.stage = "media"
         if not isinstance(outputs, list) or not outputs:
             raise ProviderProtocolError("Successful task has no output list", **call.details())
-        # 先校验整批输出结构，避免前几项已上传后才发现后续项根本没有合法来源。
+        # 先校验整批输出结构，避免前几项已交付后才发现后续项根本没有合法来源。
         for output in outputs:
             if not isinstance(output, dict) or not any(
                 isinstance(output.get(k), str) and output[k] for k in ("url", "b64_json")
@@ -75,46 +85,35 @@ class Runtime:
                 raise ProviderProtocolError("Invalid output item", **call.details())
             if any(output.get(k) is not None and not isinstance(output[k], str) for k in ("url", "b64_json")):
                 raise ProviderProtocolError("Output source fields must be strings", **call.details())
+        wanted = normalize_format(expected) if expected else None
         assets, discovered, notices = [], [], []
-        call_id = uuid4().hex
         for index, output in enumerate(outputs):
-            call.stage = "storage"
             # 文件内容决定格式，不信任 URL 后缀或平台元数据；同时有 URL/Base64 时优先 URL。
-            # 筛选发生在下载和检查之后：非目标格式也可能下载，但不会上传到 S4。
             source = {"source_url": output["url"]} if output.get("url") else {"encoded": output["b64_json"]}
             try:
-                async with self.storage.prepared(**source, call=call) as (path, fmt, alpha):
-                    discovered.append(fmt)
-                    if expected and fmt != normalize_format(expected):
-                        if {fmt, normalize_format(expected)} <= {"png", "jpg"}:
-                            notice = f"Output format mismatch: requested {normalize_format(expected)}, received {fmt}; preserving actual format"
-                            notices.append(notice)
-                            logging.getLogger(__name__).warning("%s; provider=%s; task_id=%s", notice, call.provider, call.task_id)
-                        else:
-                            raise StorageError("Output format differs from requested format")
-                    if formats is not None and fmt not in formats:
-                        continue
-                    # 平台返回无透明像素时保留成品并附警告，不擅自改图或重新生成。
-                    if transparent and not alpha:
-                        notices.append(
-                            "Requested transparent background but output has no transparent pixels"
+                raw, fmt, alpha = await self._media.prepare(**source, call=call)
+                discovered.append(fmt)
+                if wanted and fmt != wanted:
+                    if {fmt, wanted} <= {"png", "jpg"}:
+                        notice = f"Output format mismatch: requested {wanted}, received {fmt}; preserving actual format"
+                        notices.append(notice)
+                        logging.getLogger(__name__).warning(
+                            "%s; provider=%s; task_id=%s", notice, call.provider, call.task_id
                         )
-                    assets.append(
-                        await self.storage.upload_prepared(path, fmt, call_id=call_id, index=index, call=call)
-                    )
-            except StorageError as exc:
-                # 部分成功不回滚：将已交付资产和原始输出下标带给调用方，便于处理剩余项。
+                    else:
+                        raise MediaError("Output format differs from requested format")
+                if formats is not None and fmt not in formats:
+                    continue
+                # 平台返回无透明像素时保留成品并附警告，不擅自改图或重新生成。
+                if transparent and not alpha:
+                    notices.append("Requested transparent background but output has no transparent pixels")
+                assets.append(Asset(data=raw, mime_type=FORMATS[fmt], format=fmt, size=len(raw)))
+            except MediaError as exc:
+                # 部分成功不回滚：把已完成资产和原始输出下标带给调用方，便于处理剩余项。
                 exc.completed_assets = list(assets)
                 exc.failed_index = index
                 exc.provider, exc.task_id, exc.stage = call.provider, call.task_id, call.stage
                 raise
-            except OSError:
-                raise StorageError(
-                    "Local media I/O failed during delivery",
-                    completed_assets=assets,
-                    failed_index=index,
-                    **call.details(),
-                ) from None
         if not assets:
             raise NoMatchingOutputError(
                 task_id=call.task_id, requested_formats=formats or [], discovered_formats=discovered

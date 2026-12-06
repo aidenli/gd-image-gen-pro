@@ -7,7 +7,9 @@ import httpx
 import pytest
 from PIL import Image
 
-from gd_image import BitifulStorage, ProviderError, SeedanceClient, ValidationError
+from gd_image import ProviderError, SeedanceClient, ValidationError
+
+PNG = "image/png"
 
 
 @pytest.fixture
@@ -17,19 +19,20 @@ def gif():
     return output.getvalue()
 
 
-async def client_for(config, s3, handler, content):
+def client_for(config, handler, content):
     download = httpx.MockTransport(lambda request: httpx.Response(200, content=content))
-    storage = BitifulStorage(config, s3_client=s3, download_transport=download)
-    return SeedanceClient(config, storage=storage, transport=httpx.MockTransport(handler)), storage
+    return SeedanceClient(
+        config, transport=httpx.MockTransport(handler), download_transport=download
+    )
 
 
 async def pinned(raw):
     return httpx.URL(raw), httpx.URL(raw)
 
 
-async def test_generate_payload_and_poll(config, s3, png, monkeypatch):
+async def test_generate_payload_and_poll(config, png, monkeypatch):
     requests = []
-    monkeypatch.setattr("gd_image.storage.bitiful.public_target", pinned)
+    monkeypatch.setattr("gd_image._media.public_target", pinned)
 
     def handle(request):
         requests.append(request)
@@ -41,8 +44,8 @@ async def test_generate_payload_and_poll(config, s3, png, monkeypatch):
             data["result_url"] = "https://media.example.com/out.png"
         return httpx.Response(200, json={"code": "success", "data": data})
 
-    client, storage = await client_for(config, s3, handle, png)
-    async with storage, client:
+    client = client_for(config, handle, png)
+    async with client:
         result = await client.generate(prompt="test", aspect_ratio="16:9")
 
     sent = json.loads(requests[0].content)
@@ -62,12 +65,13 @@ async def test_generate_payload_and_poll(config, s3, png, monkeypatch):
         "/v1/image/generations/task_1",
     ]
     assert result.provider == "seedance" and result.task_id == "task_1"
-    assert result.assets[0].mime_type == "image/png"
+    assert result.assets[0].mime_type == PNG
+    assert result.assets[0].data == png and result.assets[0].size == len(png)
 
 
-async def test_gif_omits_size(config, s3, gif, monkeypatch):
+async def test_gif_omits_size(config, gif, monkeypatch):
     posts = []
-    monkeypatch.setattr("gd_image.storage.bitiful.public_target", pinned)
+    monkeypatch.setattr("gd_image._media.public_target", pinned)
 
     def handle(request):
         if request.method == "POST":
@@ -81,22 +85,23 @@ async def test_gif_omits_size(config, s3, gif, monkeypatch):
             },
         )
 
-    client, storage = await client_for(config, s3, handle, gif)
-    async with storage, client:
+    client = client_for(config, handle, gif)
+    async with client:
         result = await client.generate(prompt="bouncing ball", output_format="gif")
 
     assert "size" not in posts[0] and posts[0]["output_format"] == "gif"
     assert result.assets[0].mime_type == "image/gif"
+    assert result.assets[0].format == "gif"
 
 
-async def test_gif_rejects_explicit_ratio(config, storage):
-    async with SeedanceClient(config, storage=storage) as client:
+async def test_gif_rejects_explicit_ratio(config):
+    async with SeedanceClient(config) as client:
         with pytest.raises(ValidationError):
             await client.generate(prompt="test", output_format="gif", aspect_ratio="1:1")
 
 
-async def test_nano_banana_payload_omits_format(config, s3, png, monkeypatch):
-    monkeypatch.setattr("gd_image.storage.bitiful.public_target", pinned)
+async def test_nano_banana_payload_omits_format(config, png, monkeypatch):
+    monkeypatch.setattr("gd_image._media.public_target", pinned)
     posts = []
 
     def handle(request):
@@ -108,8 +113,8 @@ async def test_nano_banana_payload_omits_format(config, s3, png, monkeypatch):
             json={"code": "success", "data": {"status": "SUCCESS", "result_url": "https://media.example.com/out.png"}},
         )
 
-    client, storage = await client_for(config, s3, handle, png)
-    async with storage, client:
+    client = client_for(config, handle, png)
+    async with client:
         await client.generate(
             prompt="test",
             model="zhenzhen-image-nb-2.1-lowprice",
@@ -128,8 +133,8 @@ async def test_nano_banana_payload_omits_format(config, s3, png, monkeypatch):
     }
 
 
-async def test_edit_uploads_reference(config, s3, png, tmp_path, monkeypatch):
-    monkeypatch.setattr("gd_image.storage.bitiful.public_target", pinned)
+async def test_edit_uploads_local_reference(config, png, tmp_path, monkeypatch):
+    monkeypatch.setattr("gd_image._media.public_target", pinned)
     uploads, posts = [], []
     reference = tmp_path / "input.png"
     reference.write_bytes(png)
@@ -149,8 +154,8 @@ async def test_edit_uploads_reference(config, s3, png, tmp_path, monkeypatch):
             },
         )
 
-    client, storage = await client_for(config, s3, handle, png)
-    async with storage, client:
+    client = client_for(config, handle, png)
+    async with client:
         result = await client.edit(prompt="edit test", images=[reference])
 
     assert uploads[0].headers["authorization"] == "Bearer test-key"
@@ -158,11 +163,11 @@ async def test_edit_uploads_reference(config, s3, png, tmp_path, monkeypatch):
     assert result.provider == "seedance"
 
 
-async def test_quota_error_stops_before_poll(config, storage):
+async def test_quota_error_stops_before_poll(config):
     def handle(request):
         return httpx.Response(200, json={"code": "insufficient_user_quota", "message": "no quota"})
 
-    async with SeedanceClient(config, storage=storage, transport=httpx.MockTransport(handle)) as client:
+    async with SeedanceClient(config, transport=httpx.MockTransport(handle)) as client:
         with pytest.raises(ProviderError) as caught:
             await client.generate(prompt="test")
     assert caught.value.stage == "submit" and caught.value.code == "insufficient_user_quota"

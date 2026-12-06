@@ -3,10 +3,10 @@
 import math
 
 from ..._http import Call, budget
+from ..._media import normalize_format
 from ..._runtime import files, nonempty
 from ...errors import ValidationError
 from ...models import LocalMedia, NodeInput, UploadedMedia
-from ...storage.bitiful import normalize_format
 from .platform import poll, submit
 from .upload import upload
 

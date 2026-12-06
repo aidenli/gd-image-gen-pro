@@ -1,12 +1,13 @@
 """Resolution-based routing without shared mutable authentication headers."""
 # 模块：SDK 门面客户端
-# 业务：按分辨率、平台和备份策略路由到具体 provider。
+# 业务：按分辨率、平台和备份策略路由到具体 provider，并共享纯内存媒体下载器。
 # 核心：auto 模式按优先级尝试 provider；显式 provider 禁用自动切换；低价模型作为 flare/sunburst 失败后的备份。
 
 import asyncio
 import os
 import re
 
+from ._media import MediaDownloader
 from .config import Config, provider_enabled
 from .errors import ConfigError, ProviderError, ValidationError
 from .providers.relay import RelayClient
@@ -18,12 +19,16 @@ class GPTImageClient:
     """1K: relay then t8star; 2K: t8star. Explicit provider disables fallback."""
     # 门面层只做路由与备份，不改平台请求协议；每个 provider 的参数校验留在各自客户端。
 
-    def __init__(self, config, *, transports=None, storage=None):
+    def __init__(self, config, *, transports=None):
         self._config = config
         self._transports = transports or {}
-        self._storage = storage
+        # 子客户端共享同一个下载器：media 限额只解析一次，aclose 也能统一清理连接。
+        self._media = MediaDownloader.from_config(
+            config, download_transport=self._transports.get("media")
+        )
         self._clients = {}
         self._closed = False
+        self._media_closed = False
 
     async def __aenter__(self):
         return self
@@ -33,7 +38,12 @@ class GPTImageClient:
 
     async def aclose(self):
         self._closed = True
-        await asyncio.gather(*(client.aclose() for client in self._clients.values()))
+        try:
+            await asyncio.gather(*(client.aclose() for client in self._clients.values()))
+        finally:
+            if not self._media_closed:
+                self._media_closed = True
+                await self._media.aclose()
 
     def _client(self, provider, model, resolution):
         if self._closed:
@@ -64,10 +74,12 @@ class GPTImageClient:
         settings = {k: v for k, v in section.items() if k not in ("routes", "credentials")}
         settings.update(api_key=key, model=upstream)
         data = {provider: settings}
-        if self._storage is None:
-            data["storage"] = self._config.section("storage")
         cls = RelayClient if provider == "relay" else T8StarClient
-        client = cls(Config(data), transport=self._transports.get(provider), storage=self._storage)
+        client = cls(
+            Config(data),
+            transport=self._transports.get(provider),
+            media_downloader=self._media,
+        )
         self._clients[identity] = client
         return client
 
@@ -89,15 +101,17 @@ class GPTImageClient:
         if identity in self._clients:
             return self._clients[identity]
         data = {"seedance": self._config.section("seedance")}
-        if self._storage is None:
-            data["storage"] = self._config.section("storage")
         client = SeedanceClient(
-            Config(data), transport=self._transports.get("seedance"), storage=self._storage
+            Config(data),
+            transport=self._transports.get("seedance"),
+            media_downloader=self._media,
         )
         self._clients[identity] = client
         return client
 
-    async def _run(self, operation, *, model, resolution, provider, aspect_ratio, output_format, **kwargs):
+    async def _run(
+        self, operation, *, model, resolution, provider, aspect_ratio, output_format, **kwargs
+    ):
         # 统一入口：先校验格式/模型/比例/平台，再按 enabled 开关构造候选平台列表。
         output_format = output_format if output_format is not None else self._config.section("image", optional=True).get("output_format", "jpg")
         if output_format not in ("jpg", "jpeg", "png", "webp"):
@@ -152,7 +166,7 @@ class GPTImageClient:
                 try:
                     return await self._seedance_client(resolution).generate(**options)
                 except ProviderError as exc:
-                    if index == len(providers) - 1 or exc.stage == "storage":
+                    if index == len(providers) - 1 or exc.stage == "media":
                         raise
                 continue
             # 配置解析放在 try 外：路由或凭证错误应直接暴露，不能靠切换平台掩盖。
@@ -161,10 +175,10 @@ class GPTImageClient:
             try:
                 return await getattr(client, operation)(**kwargs)
             except ProviderError as exc:
-                # 仅平台类错误进入此分支；参数错误、存储错误和主动取消直接向外传播。
-                # 超时同属 ProviderError，但转存阶段超时不能再次发起收费生成。
+                # 仅平台类错误进入此分支；参数错误、媒体错误和主动取消直接向外传播。
+                # 超时同属 ProviderError，但媒体阶段超时不能再次发起收费生成。
                 # 提交结果未知也可能切换：原平台任务未被撤销，存在两边均生成并计费的可能。
-                if index == len(providers) - 1 or exc.stage == "storage":
+                if index == len(providers) - 1 or exc.stage == "media":
                     raise
 
     async def generate(

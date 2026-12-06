@@ -6,8 +6,14 @@ from .workflow import run_workflow
 
 
 class RunningHubClient:
-    def __init__(self, config, *, transport=None, storage=None):
-        self._runtime = Runtime(config, "runninghub", transport=transport, storage=storage)
+    def __init__(self, config, *, transport=None, download_transport=None, media_downloader=None):
+        self._runtime = Runtime(
+            config,
+            "runninghub",
+            transport=transport,
+            download_transport=download_transport,
+            media_downloader=media_downloader,
+        )
 
     async def __aenter__(self):
         return self
@@ -19,6 +25,10 @@ class RunningHubClient:
         await self._runtime.close()
 
     async def run_workflow(
-        self, workflow_id: str, inputs: list[NodeInput], *, output_formats: list[str] | None = None
+        self,
+        workflow_id: str,
+        inputs: list[NodeInput],
+        *,
+        output_formats: list[str] | None = None,
     ) -> Result:
         return await run_workflow(self._runtime, workflow_id, inputs, output_formats)

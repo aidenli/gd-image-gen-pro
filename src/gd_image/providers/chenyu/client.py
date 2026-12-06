@@ -6,8 +6,14 @@ from .workflow import upscale
 
 
 class ChenyuClient:
-    def __init__(self, config, *, transport=None, storage=None):
-        self._runtime = Runtime(config, "chenyu", transport=transport, storage=storage)
+    def __init__(self, config, *, transport=None, download_transport=None, media_downloader=None):
+        self._runtime = Runtime(
+            config,
+            "chenyu",
+            transport=transport,
+            download_transport=download_transport,
+            media_downloader=media_downloader,
+        )
 
     async def __aenter__(self):
         return self

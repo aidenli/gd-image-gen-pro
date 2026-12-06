@@ -1,5 +1,5 @@
 # 模块：SDK 示例 runninghub_workflow
-# 业务：演示如何调用对应 provider，不作为生产入口。
+# 业务：演示工作流结果以内存分块流消费，不写磁盘、不依赖任何存储桶。
 import argparse
 import asyncio
 
@@ -14,7 +14,8 @@ async def main(args):
             output_formats=["png", "mp4"],
         )
         for asset in result.assets:
-            print(asset.url)
+            total = sum(len(chunk) for chunk in asset.iter_bytes(65536))
+            print(asset.mime_type, asset.format, asset.size, total)
 
 
 if __name__ == "__main__":

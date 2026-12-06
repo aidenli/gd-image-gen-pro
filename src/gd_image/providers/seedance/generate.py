@@ -81,7 +81,7 @@ async def upload_images(runtime, images, call):
         if not path.is_file():
             raise ValidationError("Input media must be readable regular files")
         call.stage = "upload_input"
-        with path.open("rb") as handle:
+        with path.open("rb") as handle:  # noqa: ASYNC230 - 上传句柄必须保持打开到请求结束
             body = await request_json(
                 runtime.http,
                 "POST",

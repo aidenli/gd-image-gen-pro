@@ -1,11 +1,11 @@
 # 模块：Chenyu 放大工作流
-# 业务：独立调用 Klein / SeedVR2 高清放大，并交付结果图。
-# 核心：与 RunningHub 逻辑隔离；默认「放大至像素（百万）」为 8；结果按平台回调结构取图后上传云存储。
+# 业务：独立调用 Klein / SeedVR2 高清放大，并交付纯内存结果图。
+# 核心：与 RunningHub 逻辑隔离；默认「放大至像素（百万）」为 8；结果按平台回调结构取图后内存交付。
 import asyncio
 from uuid import uuid4
 
 from ..._http import Call, budget, object_data, request_json
-from ..._runtime import files, nonempty
+from ..._runtime import files
 from ...errors import ProviderError, ProviderProtocolError, ValidationError
 from ...models import LocalMedia
 
@@ -74,7 +74,11 @@ async def upscale(runtime, image, method):
                 urls = [url for values in (outputs or {}).values() if isinstance(values, list) for url in values if isinstance(url, str) and url]
                 if not urls:
                     raise ProviderProtocolError("Chenyu task succeeded without image output", **call.details())
-                return await runtime.deliver([{"url": url} for url in urls], call, formats=["png", "jpg", "jpeg", "webp"])
+                return await runtime.deliver(
+                    [{"url": url} for url in urls],
+                    call,
+                    formats=["png", "jpg", "jpeg", "webp"],
+                )
             if normalized_status in ("failed", "failure", "cancelled", "canceled", "error"):
                 raise ProviderError("Chenyu task failed", **call.details())
             if normalized_status not in ("queued", "pending", "pending_review", "running", "submitted", "submitting", "processing", "executing"):

@@ -3,13 +3,13 @@
 image:
   output_format: jpg # jpg/jpeg/png/webp; per-call output_format overrides this
 
-storage:
-  endpoint: ${BITIFUL_ENDPOINT}
-  region: ${BITIFUL_REGION}
-  bucket: ${BITIFUL_BUCKET}
-  access_key_id: ${BITIFUL_ACCESS_KEY_ID}
-  secret_access_key: ${BITIFUL_SECRET_ACCESS_KEY}
-  cdn_base_url: https://res.guardianhealth.cn
+# 可选：纯内存下载与检查限制。SDK 不写磁盘、不缓存成品、不依赖任何对象存储。
+media:
+  max_download_bytes: 52428800 # 单个产物最大字节数（50 MB）
+  max_image_pixels: 40000000 # 解码后最大像素数（宽 × 高）
+  connect_timeout_seconds: 10
+  read_timeout_seconds: 120
+
 relay:
   enabled: false
   base_url: https://sz.gdapi.xyz/v1

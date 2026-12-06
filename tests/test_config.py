@@ -3,6 +3,7 @@
 import pytest
 
 from gd_image import Config, ConfigError, RelayClient, load_config
+from gd_image._media import MediaDownloader
 from gd_image.config import provider_config, provider_enabled
 
 
@@ -56,8 +57,20 @@ def test_invalid_timeout(value):
         )
 
 
-async def test_close_owned_connection(config, storage):
-    async with RelayClient(config, storage=storage) as client:
+async def test_close_owned_connection_and_media_downloader(config):
+    async with RelayClient(config) as client:
+        media = client._runtime._media
         assert not client._runtime.http.is_closed
+        assert not media._http.is_closed
     assert client._runtime.http.is_closed
-    assert not storage._http.is_closed
+    assert media._http.is_closed
+
+
+async def test_injected_media_downloader_is_not_closed(config):
+    media = MediaDownloader.from_config(config)
+    async with RelayClient(config, media_downloader=media) as client:
+        assert client._runtime._media is media
+        assert not media._http.is_closed
+    assert client._runtime.http.is_closed
+    assert not media._http.is_closed
+    await media.aclose()

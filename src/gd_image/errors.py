@@ -21,7 +21,7 @@ class ValidationError(SDKError):
     pass
 
 
-# 统一路由层以此异常族判断是否允许切换平台；存储和参数错误不属于该族。
+# 统一路由层以此异常族判断是否允许切换平台；媒体和参数错误不属于该族。
 class ProviderError(SDKError):
     pass
 
@@ -48,8 +48,8 @@ class NoMatchingOutputError(SDKError):
         self.discovered_formats = list(discovered_formats)
 
 
-# 多产物交付可能部分成功，记录已上传资产与失败下标，不删除已生成的对象。
-class StorageError(SDKError):
+# 多产物内存交付可能部分成功，记录已完成资产与失败下标，便于调用方按项补偿。
+class MediaError(SDKError):
     def __init__(self, message, *, completed_assets=None, failed_index=None, **kwargs):
         super().__init__(message, **kwargs)
         self.completed_assets = list(completed_assets or [])

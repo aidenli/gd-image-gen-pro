@@ -8,6 +8,7 @@ import pytest
 
 from gd_image import (
     LocalMedia,
+    MediaError,
     NodeInput,
     NoMatchingOutputError,
     ProviderProtocolError,
@@ -17,7 +18,16 @@ from gd_image import (
 )
 
 
-async def test_upload_create_query_and_dedup(config, storage, tmp_path, png):
+async def pinned(raw):
+    return httpx.URL(raw), httpx.URL(raw)
+
+
+def media_transport(png):
+    return httpx.MockTransport(lambda request: httpx.Response(200, content=png))
+
+
+async def test_upload_create_query_and_dedup(config, tmp_path, png, monkeypatch):
+    monkeypatch.setattr("gd_image._media.public_target", pinned)
     image = tmp_path / "input.png"
     image.write_bytes(png)
     calls = []
@@ -65,28 +75,27 @@ async def test_upload_create_query_and_dedup(config, storage, tmp_path, png):
             },
         )
 
-    async def download(url, destination, call=None):
-        destination.write_bytes(png)
-
-    storage.download = download
-    async with RunningHubClient(config, storage=storage, transport=httpx.MockTransport(handle)) as client:
+    async with RunningHubClient(
+        config, transport=httpx.MockTransport(handle), download_transport=media_transport(png)
+    ) as client:
         result = await client.run_workflow("workflow", nodes, output_formats=[".PNG", "png"])
     assert len(result.assets) == 1 and len(calls) == 4
+    assert result.assets[0].data == png and result.assets[0].mime_type == "image/png"
     assert isinstance(nodes[0].value, LocalMedia)
 
 
 @pytest.mark.parametrize("formats", [[], ["image/png"], ["../png"], [""]])
-async def test_invalid_formats(config, storage, formats):
-    async with RunningHubClient(config, storage=storage) as client:
+async def test_invalid_formats(config, formats):
+    async with RunningHubClient(config) as client:
         with pytest.raises(ValidationError):
             await client.run_workflow("workflow", [], output_formats=formats)
 
 
-async def test_no_matching_output(config, storage, png):
+async def test_no_matching_output(config, png):
     from gd_image._http import Call
     from gd_image._runtime import Runtime
 
-    runtime = Runtime(config, "runninghub", storage=storage)
+    runtime = Runtime(config, "runninghub")
     call = Call("runninghub", 2)
     call.task_id = "task"
     try:
@@ -99,7 +108,37 @@ async def test_no_matching_output(config, storage, png):
         await runtime.close()
 
 
-async def test_mismatched_query_id(config, storage):
+async def test_media_failure_reports_failed_index(config, png, monkeypatch):
+    monkeypatch.setattr("gd_image._media.public_target", pinned)
+    from gd_image._http import Call
+    from gd_image._runtime import Runtime
+
+    def handle(request):
+        if request.url.path.endswith("/bad"):
+            return httpx.Response(404)
+        return httpx.Response(200, content=png)
+
+    runtime = Runtime(config, "runninghub", download_transport=httpx.MockTransport(handle))
+    call = Call("runninghub", 2)
+    call.task_id = "task"
+    try:
+        with pytest.raises(MediaError) as error:
+            await runtime.deliver(
+                [
+                    {"url": "https://media.example.com/ok"},
+                    {"url": "https://media.example.com/bad"},
+                ],
+                call,
+            )
+        assert len(error.value.completed_assets) == 1
+        assert error.value.completed_assets[0].data == png
+        assert error.value.failed_index == 1
+        assert (error.value.provider, error.value.task_id, error.value.stage) == ("runninghub", "task", "media")
+    finally:
+        await runtime.close()
+
+
+async def test_mismatched_query_id(config):
     def handle(request):
         return httpx.Response(
             200,
@@ -108,7 +147,7 @@ async def test_mismatched_query_id(config, storage):
             else {"taskId": "other", "status": "RUNNING"},
         )
 
-    async with RunningHubClient(config, storage=storage, transport=httpx.MockTransport(handle)) as client:
+    async with RunningHubClient(config, transport=httpx.MockTransport(handle)) as client:
         with pytest.raises(ProviderProtocolError):
             await client.run_workflow("workflow", [])
 
@@ -116,7 +155,7 @@ async def test_mismatched_query_id(config, storage):
 @pytest.mark.parametrize(
     "status,results", [("SUCCESS", []), ("SUCCESS", [{"outputType": "png"}]), ("unknown", None)]
 )
-async def test_invalid_terminal_responses(config, storage, status, results):
+async def test_invalid_terminal_responses(config, status, results):
     def handle(request):
         return httpx.Response(
             200,
@@ -125,18 +164,18 @@ async def test_invalid_terminal_responses(config, storage, status, results):
             else {"taskId": "task", "status": status, "results": results},
         )
 
-    async with RunningHubClient(config, storage=storage, transport=httpx.MockTransport(handle)) as client:
+    async with RunningHubClient(config, transport=httpx.MockTransport(handle)) as client:
         with pytest.raises(ProviderProtocolError):
             await client.run_workflow("workflow", [])
 
 
-async def test_duplicate_nodes_fail_before_upload(config, storage):
-    async with RunningHubClient(config, storage=storage) as client:
+async def test_duplicate_nodes_fail_before_upload(config):
+    async with RunningHubClient(config) as client:
         with pytest.raises(ValidationError):
             await client.run_workflow("workflow", [NodeInput("1", "seed", 1), NodeInput("1", "seed", 2)])
 
 
-async def test_failed_task_safe_error(config, storage):
+async def test_failed_task_safe_error(config):
     from gd_image import ProviderError
 
     def handle(request):
@@ -147,7 +186,7 @@ async def test_failed_task_safe_error(config, storage):
             else {"taskId": "task", "status": "FAILED", "errorCode": "1000", "errorMessage": "secret-url"},
         )
 
-    async with RunningHubClient(config, storage=storage, transport=httpx.MockTransport(handle)) as client:
+    async with RunningHubClient(config, transport=httpx.MockTransport(handle)) as client:
         with pytest.raises(ProviderError) as caught:
             await client.run_workflow("workflow", [])
     assert caught.value.code == "1000" and "secret-url" not in str(caught.value)

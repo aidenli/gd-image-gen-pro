@@ -32,18 +32,33 @@ class Config:
         raw = self._data.get(name, {} if optional else None)
         if not isinstance(raw, dict):
             raise ConfigError(f"Missing or invalid {name} section")
-        values = {}
-        for key, value in raw.items():
-            if key in exclude:
-                continue
-            if not isinstance(key, str):
-                raise ConfigError("Configuration keys must be strings")
-            if isinstance(value, str) and re.fullmatch(r"\$\{[A-Za-z_][A-Za-z0-9_]*\}", value):
-                value = os.environ.get(value[2:-1])
-                if not value:
-                    raise ConfigError(f"Missing environment value in {name} section")
-            values[key] = value
-        return values
+        return resolve_env_mapping(raw, name, exclude=exclude)
+
+    def raw_section(self, name: str, *, optional: bool = False) -> dict:
+        # 返回未做环境替换的深拷贝；media 限制等可选节按需惰性解析。
+        raw = self._data.get(name, {} if optional else None)
+        if not isinstance(raw, dict):
+            raise ConfigError(f"Missing or invalid {name} section")
+        return deepcopy(raw)
+
+
+def resolve_env_mapping(raw: Mapping, section_label: str, *, exclude=()) -> dict:
+    """Resolve one level of full-value ``${ENV}`` placeholders in a mapping."""
+    # 只替换完整的 ${NAME}，不插值普通文本或递归展开；供 Config.section 与媒体限制复用。
+    if not isinstance(raw, Mapping):
+        raise ConfigError(f"Missing or invalid {section_label} section")
+    values = {}
+    for key, value in raw.items():
+        if key in exclude:
+            continue
+        if not isinstance(key, str):
+            raise ConfigError("Configuration keys must be strings")
+        if isinstance(value, str) and re.fullmatch(r"\$\{[A-Za-z_][A-Za-z0-9_]*\}", value):
+            value = os.environ.get(value[2:-1])
+            if not value:
+                raise ConfigError(f"Missing environment value in {section_label} section")
+        values[key] = value
+    return values
 
 
 def load_config(path: str | Path = "config.yaml") -> Config:
@@ -76,7 +91,7 @@ def positive(values, key, default, *, integer=False):
 
 
 def url(value):
-    # 此处验证受信配置地址的结构；平台输出下载地址另在存储层执行公网 IP 检查。
+    # 此处验证受信配置地址的结构；平台输出下载地址另在媒体层执行公网 IP 检查。
     try:
         parsed = urlsplit(value)
         _ = parsed.port  # Access validates malformed/out-of-range ports.
